@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>File Saving Laboratory V1.0</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5fa;color:#18334e;font:16px system-ui,sans-serif}header{background:#205b98;color:white;padding:18px}main{max-width:720px;margin:auto;padding:16px}section{background:white;border:1px solid #d5e0eb;border-radius:12px;padding:16px;margin-bottom:14px}h1{font-size:22px;margin:0}h2{font-size:17px;margin:0 0 12px}button{background:#205b98;color:white;border:0;border-radius:8px;padding:12px 16px;font:inherit;margin:4px 0;cursor:pointer}button:disabled{opacity:.45}input,textarea{width:100%;font:inherit;padding:10px;border:1px solid #9cb1c7;border-radius:6px}textarea{min-height:100px}small{color:#52677c}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px monospace} .warning{background:#fff7e5}label{display:block;margin:8px 0}
+</style></head><body><header><h1>File Saving Laboratory <small style="color:white">V1.0</small></h1>Shared tools · PDH &amp; Practice!</header><main>
+<section class="warning"><b>Disposable test files only.</b> Never open your real master or project here. This laboratory does not connect to cloud APIs or automatically write backups.</section>
+<section><h2>Browser capabilities</h2><div id="caps"></div></section>
+<section><h2>1. Test document</h2><label>Filename<input id="name" value="PDH_Lab_Test.json" readonly></label><label>Test note<textarea id="note">First laboratory test</textarea></label><button id="fresh">New test document</button> <button id="open">Open test file</button><input type="file" id="pick" accept=".json,application/json" hidden><div id="doc"></div></section>
+<section><h2>2. Save method</h2><button id="share">Save using native Share</button> <button id="download">Save using download</button> <button id="direct">Save using direct file access</button><p><small>Native Share: choose Save to Files if offered. Direct access: uses the browser file picker where available. Sharing or downloading does not prove a file was written.</small></p></section>
+<section><h2>3. Verify saved file</h2><button id="verify">Reopen and verify</button><input type="file" id="check" accept=".json,application/json" hidden><p id="result" role="status"></p><small>Verification compares the reopened document with the most recent save attempt. It cannot independently establish its folder or whether a duplicate exists.</small></section>
+<section><h2>Diagnostic log</h2><pre id="log" aria-live="polite"></pre><button id="copy">Copy diagnostic report</button></section>
+</main><script>
+"use strict";
+const $=id=>document.getElementById(id), filename="PDH_Lab_Test.json";
+let id=crypto.randomUUID?crypto.randomUUID():String(Date.now()), revision=0, expected=null, handle=null;
+function log(s){$("log").textContent+=new Date().toISOString()+" "+s+"\n";}
+function status(){ $("doc").textContent="Test ID: "+id+" · Revision: "+revision; }
+function payload(){return {laboratory:"PDH-file-lab-v1",id,revision:++revision,note:$("note").value,savedAt:new Date().toISOString()};}
+function fileFor(o){return new File([JSON.stringify(o,null,2)],filename,{type:"application/json"});}
+function valid(o){return o&&o.laboratory==="PDH-file-lab-v1"&&typeof o.id==="string"&&Number.isInteger(o.revision)&&typeof o.note==="string";}
+async function read(f){const o=JSON.parse(await f.text());if(!valid(o))throw Error("Not a laboratory test file. No changes made.");return o;}
+function adopt(o){id=o.id;revision=o.revision;$("note").value=o.note;status();}
+function err(e){log(e.name==="AbortError"?"Cancelled":String(e));}
+const canShare=()=>{try{return !!(navigator.share&&navigator.canShare&&navigator.canShare({files:[fileFor({})]}));}catch{return false;}};
+$("caps").textContent="Secure context: "+isSecureContext+" | File sharing: "+canShare()+" | Direct open: "+(typeof showOpenFilePicker==="function")+" | Direct save: "+(typeof showSaveFilePicker==="function");
+$("share").disabled=!canShare();$("direct").disabled=typeof showSaveFilePicker!=="function";
+$("fresh").onclick=()=>{id=crypto.randomUUID?crypto.randomUUID():String(Date.now());revision=0;expected=null;handle=null;$("note").value="First laboratory test";$("result").textContent="";status();log("New disposable document");};
+$("open").onclick=async()=>{try{if(typeof showOpenFilePicker==="function"){const [h]=await showOpenFilePicker({types:[{description:"JSON",accept:{"application/json":[".json"]}}]});const f=await h.getFile();adopt(await read(f));handle=h;log("Opened "+f.name+" with direct handle");}else{$("pick").click();}}catch(e){err(e);}};
+$("pick").onchange=async()=>{try{const f=$("pick").files[0];if(f){adopt(await read(f));handle=null;log("Opened "+f.name+" via file input (no write handle)");}}catch(e){err(e);}finally{$("pick").value="";}};
+function attempt(){expected=payload();status();$("result").textContent="Awaiting verification";return fileFor(expected);}
+$("share").onclick=async()=>{try{const f=attempt();await navigator.share({files:[f]});log("Share returned successfully; destination and write not verified");}catch(e){err(e);}};
+$("download").onclick=()=>{try{const f=attempt(),u=URL.createObjectURL(f),a=document.createElement("a");a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);log("Download requested; write not verified");}catch(e){err(e);}};
+$("direct").onclick=async()=>{try{if(!handle){handle=await showSaveFilePicker({suggestedName:filename,types:[{description:"JSON",accept:{"application/json":[".json"]}}]});}const old=await handle.getFile();if(old.size){await read(old);}const f=attempt(),w=await handle.createWritable();await w.write(f);await w.close();const actual=await read(await handle.getFile());log("Direct write read-back "+(JSON.stringify(actual)===JSON.stringify(expected)?"MATCH":"MISMATCH"));}catch(e){err(e);}};
+$("verify").onclick=()=>$("check").click();
+$("check").onchange=async()=>{try{const f=$("check").files[0];if(!f)return;const o=await read(f),match=expected&&JSON.stringify(o)===JSON.stringify(expected);$("result").textContent=match?"PASS: reopened content matches latest save attempt.":"NOT VERIFIED: content differs or no save attempt in this session.";log($("result").textContent+" Filename: "+f.name+"; bytes: "+f.size);}catch(e){err(e);$("result").textContent="Verification failed: "+e.message;}finally{$("check").value="";}};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("caps").textContent+"\n"+navigator.userAgent+"\n"+$("log").textContent);log("Report copied");}catch(e){err(e);}};
+status();log("Laboratory ready");
+</script></body></html>
